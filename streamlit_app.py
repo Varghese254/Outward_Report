@@ -1,10 +1,13 @@
 import streamlit as st
 import pandas as pd
 import io
+import json
+import streamlit.components.v1 as components
 
 # -------------------------------
 # Page Configuration
 # -------------------------------
+
 st.set_page_config(
     page_title="Outward Cheque Report",
     page_icon="📊",
@@ -34,8 +37,6 @@ STATUS_MAPPING = {
         "CHI Reject"
     ],
 
-    # CBS API failures (Pending at NPCI, no rejection reason) are counted
-    # here, mirroring "CBS Reject Clearing Api Failure" under Return.
     "Passed": [
         "Passed",
         "CBS Clearing Transaction Api Failure",
@@ -49,8 +50,8 @@ STATUS_MAPPING = {
     ]
 }
 
-# Rows that are NOT summed in the tally (Total Presented is the control total)
 CONTROL_ROW = "Total Presented"
+DISPLAY_ONLY_ROW = "Total Count"
 
 # -------------------------------
 # CSV Upload
@@ -101,8 +102,17 @@ if uploaded_file is not None:
                     .str.casefold()
                 )
 
-                # Generate report counts
+                # -------------------------------
+                # Generate Report Counts
+                # -------------------------------
+
                 report_data = []
+
+                # Total Count - First Row
+                report_data.append({
+                    "Outward": "Total Count",
+                    "Count": int(len(df))
+                })
 
                 for outward, statuses in STATUS_MAPPING.items():
 
@@ -120,22 +130,29 @@ if uploaded_file is not None:
                         "Count": int(count)
                     })
 
-                # Create report DataFrame
+                # Create Report DataFrame
                 report_df = pd.DataFrame(report_data)
 
-                # Statuses in the file that are in no mapping list
+                # -------------------------------
+                # Identify Unmapped Statuses
+                # -------------------------------
+
                 mapped = {
                     x.strip().casefold()
-                    for lst in STATUS_MAPPING.values() for x in lst
+                    for lst in STATUS_MAPPING.values()
+                    for x in lst
                 }
+
                 unmapped = (
                     cheque_status[~cheque_status.isin(mapped)]
                     .value_counts()
                 )
-                st.session_state["unmapped"] = unmapped
 
-                # Store report in session state
+                st.session_state["unmapped"] = unmapped
                 st.session_state["report_df"] = report_df
+
+                # Reset previous tally result
+                st.session_state.pop("tally_result", None)
 
         # -------------------------------
         # Display Generated Report
@@ -153,18 +170,27 @@ if uploaded_file is not None:
                 hide_index=True
             )
 
+            # -------------------------------
+            # Unmapped Statuses
+            # -------------------------------
+
             unmapped = st.session_state.get("unmapped")
+
             if unmapped is not None and len(unmapped) > 0:
+
                 st.info(
                     "Statuses not counted in any row (not presented): "
                     + ", ".join(
-                        f"{k} ({v})" for k, v in unmapped.items()
+                        f"{k} ({v})"
+                        for k, v in unmapped.items()
                     )
                 )
 
             # -------------------------------
             # Download Report
             # -------------------------------
+
+            st.divider()
 
             csv_buffer = io.BytesIO()
 
@@ -177,11 +203,133 @@ if uploaded_file is not None:
             csv_buffer.seek(0)
 
             st.download_button(
-                label="Download Report CSV",
+                label="📥 Download Report CSV",
                 data=csv_buffer,
                 file_name="Outward_Cheque_Report.csv",
                 mime="text/csv",
                 type="primary"
+            )
+
+            # -------------------------------
+            # Copy Report as HTML Table
+            # -------------------------------
+
+            st.subheader("Copy Report")
+
+            # Generate HTML table
+            table_html = report_df.to_html(
+                index=False,
+                border=1,
+                justify="left"
+            )
+
+            # Add table styling
+            styled_table = table_html.replace(
+                '<table border="1"',
+                '<table style="border-collapse:collapse;'
+                'width:100%;font-family:Arial,sans-serif;'
+                'font-size:14px;" border="1"'
+            )
+
+            styled_table = styled_table.replace(
+                '<th>',
+                '<th style="background-color:#e8e8e8;'
+                'color:#000;padding:8px;text-align:left;'
+                'border:1px solid #888;">'
+            )
+
+            styled_table = styled_table.replace(
+                '<td>',
+                '<td style="padding:8px;'
+                'border:1px solid #888;">'
+            )
+
+            # Plain text fallback for applications
+            # that do not support HTML clipboard
+            plain_text = report_df.to_csv(
+                index=False,
+                sep="\t"
+            )
+
+            # Safely pass data to JavaScript
+            html_json = json.dumps(styled_table)
+            text_json = json.dumps(plain_text)
+
+            components.html(
+                f"""
+                <button id="copyBtn"
+                    style="
+                        background-color:#262730;
+                        color:white;
+                        border:1px solid #555;
+                        padding:10px 20px;
+                        border-radius:8px;
+                        cursor:pointer;
+                        font-size:14px;
+                        font-weight:500;
+                    ">
+                    📋 Copy Table
+                </button>
+
+                <span id="copyMessage"
+                    style="
+                        margin-left:12px;
+                        font-size:13px;
+                        font-family:Arial;
+                    ">
+                </span>
+
+                <script>
+
+                    const htmlContent = {html_json};
+                    const textContent = {text_json};
+
+                    document.getElementById("copyBtn")
+                    .addEventListener("click", async function() {{
+
+                        const message =
+                            document.getElementById("copyMessage");
+
+                        try {{
+
+                            const htmlBlob = new Blob(
+                                [htmlContent],
+                                {{type: "text/html"}}
+                            );
+
+                            const textBlob = new Blob(
+                                [textContent],
+                                {{type: "text/plain"}}
+                            );
+
+                            const clipboardItem = new ClipboardItem({{
+                                "text/html": htmlBlob,
+                                "text/plain": textBlob
+                            }});
+
+                            await navigator.clipboard.write([
+                                clipboardItem
+                            ]);
+
+                            message.innerText =
+                                "✓ Table copied successfully!";
+
+                            message.style.color = "green";
+
+                        }} catch(error) {{
+
+                            message.innerText =
+                                "Unable to copy. Check browser permissions.";
+
+                            message.style.color = "red";
+
+                        }}
+
+                    }});
+
+                </script>
+                """,
+                height=55
             )
 
             # -------------------------------
@@ -193,58 +341,98 @@ if uploaded_file is not None:
             if st.button("Tally Check", type="primary"):
 
                 counts = dict(
-                    zip(report_df["Outward"], report_df["Count"])
+                    zip(
+                        report_df["Outward"],
+                        report_df["Count"]
+                    )
                 )
 
-                total_presented = int(counts[CONTROL_ROW])
+                total_presented = int(
+                    counts[CONTROL_ROW]
+                )
 
-                # Every row except the control total is part of the tally
+                # Exclude Total Count and Total Presented
                 breakup = {
-                    k: int(v) for k, v in counts.items()
-                    if k != CONTROL_ROW
+                    k: int(v)
+                    for k, v in counts.items()
+                    if k not in [
+                        CONTROL_ROW,
+                        DISPLAY_ONLY_ROW
+                    ]
                 }
 
+                # Calculate Tally Total
                 tally_total = sum(breakup.values())
 
-                # Calculate difference
+                # Calculate Difference
                 difference = tally_total - total_presented
 
-                st.subheader("Tally Check Result")
-
-                st.write(
-                    f"Total Presented: *{total_presented}*"
-                )
-
-                for name, value in breakup.items():
-                    st.write(f"{name}: *{value}*")
-
-                st.write(
-                    f"Tally Total: *{tally_total}*"
-                )
-
-                # Compare counts
+                # Store Tally Result
                 if difference == 0:
 
-                    st.success(
+                    tally_message = (
                         "Tallying Successfully! "
                         "All counts are matching."
                     )
 
+                    tally_status = "success"
+
                 elif difference > 0:
 
-                    st.error(
-                        f"Not Tallying! "
-                        f"{difference} records are MORE "
-                        f"than Total Presented."
+                    tally_message = (
+                        f"Not Tallying! {difference} records are MORE "
+                        "than Total Presented."
                     )
+
+                    tally_status = "error"
 
                 else:
 
-                    st.error(
-                        f"Not Tallying! "
-                        f"{abs(difference)} records are LESS "
-                        f"than Total Presented."
+                    tally_message = (
+                        f"Not Tallying! {abs(difference)} records are LESS "
+                        "than Total Presented."
                     )
+
+                    tally_status = "error"
+
+                st.session_state["tally_result"] = {
+                    "total_presented": total_presented,
+                    "breakup": breakup,
+                    "tally_total": tally_total,
+                    "difference": difference,
+                    "message": tally_message,
+                    "status": tally_status
+                }
+
+            # -------------------------------
+            # Display Tally Result
+            # -------------------------------
+
+            if "tally_result" in st.session_state:
+
+                result = st.session_state["tally_result"]
+
+                st.subheader("Tally Check Result")
+
+                st.write(
+                    f"Total Presented: *{result['total_presented']}*"
+                )
+
+                for name, value in result["breakup"].items():
+
+                    st.write(f"{name}: *{value}*")
+
+                st.write(
+                    f"Tally Total: *{result['tally_total']}*"
+                )
+
+                if result["status"] == "success":
+
+                    st.success(result["message"])
+
+                else:
+
+                    st.error(result["message"])
 
     except Exception as e:
 
