@@ -1,7 +1,6 @@
 
 import streamlit as st
 import pandas as pd
-import io
 import json
 import streamlit.components.v1 as components
 
@@ -68,9 +67,9 @@ def show_tally_popup():
 
     if result is None:
         st.warning("No tally result available.")
+
     else:
 
-        # Display Total Presented
         st.write(
             f"**Total Presented:** "
             f"{result['total_presented']}"
@@ -78,7 +77,6 @@ def show_tally_popup():
 
         st.divider()
 
-        # Display individual tally counts
         st.markdown("### Tally Details")
 
         for name, value in result["breakup"].items():
@@ -86,19 +84,16 @@ def show_tally_popup():
 
         st.divider()
 
-        # Display Tally Total
         st.write(
             f"**Tally Total:** {result['tally_total']}"
         )
 
-        # Display Difference
         st.write(
             f"**Difference:** {abs(result['difference'])}"
         )
 
         st.divider()
 
-        # Display Tally Status
         if result["status"] == "success":
             st.success(result["message"])
         else:
@@ -266,34 +261,17 @@ if uploaded_file is not None:
                 )
 
             # -------------------------------
-            # Download Report
+            # Copy Report to Teams
             # -------------------------------
 
             st.divider()
 
-            csv_buffer = io.BytesIO()
-
-            report_df.to_csv(
-                csv_buffer,
-                index=False,
-                encoding="utf-8-sig"
-            )
-
-            csv_buffer.seek(0)
-
-            st.download_button(
-                label="📥 Download Report CSV",
-                data=csv_buffer,
-                file_name="Outward_Cheque_Report.csv",
-                mime="text/csv",
-                type="primary"
-            )
-
-            # -------------------------------
-            # Copy Report as HTML Table
-            # -------------------------------
-
             st.subheader("Copy Report")
+
+            st.write(
+                "Click the button below to copy the report "
+                "and open Microsoft Teams."
+            )
 
             # Generate HTML table
             table_html = report_df.to_html(
@@ -302,7 +280,7 @@ if uploaded_file is not None:
                 justify="left"
             )
 
-            # Add table styling
+            # Style the HTML table
             styled_table = table_html.replace(
                 '<table border="1"',
                 '<table style="border-collapse:collapse;'
@@ -323,8 +301,7 @@ if uploaded_file is not None:
                 'border:1px solid #888;">'
             )
 
-            # Plain text fallback for applications
-            # that do not support HTML clipboard
+            # Plain text fallback for clipboard
             plain_text = report_df.to_csv(
                 index=False,
                 sep="\t"
@@ -347,7 +324,7 @@ if uploaded_file is not None:
                         font-size:14px;
                         font-weight:500;
                     ">
-                    📋 Copy Table
+                    📋 Copy Table & Open Teams
                 </button>
 
                 <span id="copyMessage"
@@ -363,52 +340,111 @@ if uploaded_file is not None:
                     const htmlContent = {html_json};
                     const textContent = {text_json};
 
-                    document.getElementById("copyBtn")
-                    .addEventListener("click", async function() {{
+                    const copyBtn =
+                        document.getElementById("copyBtn");
 
-                        const message =
-                            document.getElementById("copyMessage");
+                    const copyMessage =
+                        document.getElementById("copyMessage");
 
-                        try {{
+                    copyBtn.addEventListener(
+                        "click",
+                        async function() {{
 
-                            const htmlBlob = new Blob(
-                                [htmlContent],
-                                {{type: "text/html"}}
+                            // Open Teams immediately from the click.
+                            // Opening first helps avoid popup blockers.
+                            const teamsWindow = window.open(
+                                "https://teams.microsoft.com/",
+                                "_blank"
                             );
 
-                            const textBlob = new Blob(
-                                [textContent],
-                                {{type: "text/plain"}}
-                            );
+                            copyMessage.innerText =
+                                "Opening Teams and copying table...";
 
-                            const clipboardItem = new ClipboardItem({{
-                                "text/html": htmlBlob,
-                                "text/plain": textBlob
-                            }});
+                            copyMessage.style.color = "#555";
 
-                            await navigator.clipboard.write([
-                                clipboardItem
-                            ]);
+                            try {{
 
-                            message.innerText =
-                                "✓ Table copied successfully!";
+                                // Copy formatted HTML and plain text.
+                                // Teams can paste the table from clipboard.
+                                const htmlBlob = new Blob(
+                                    [htmlContent],
+                                    {{type: "text/html"}}
+                                );
 
-                            message.style.color = "green";
+                                const textBlob = new Blob(
+                                    [textContent],
+                                    {{type: "text/plain"}}
+                                );
 
-                        }} catch(error) {{
+                                if (
+                                    navigator.clipboard &&
+                                    window.ClipboardItem
+                                ) {{
 
-                            message.innerText =
-                                "Unable to copy. Check browser permissions.";
+                                    const clipboardItem =
+                                        new ClipboardItem({{
+                                            "text/html": htmlBlob,
+                                            "text/plain": textBlob
+                                        }});
 
-                            message.style.color = "red";
+                                    await navigator.clipboard.write([
+                                        clipboardItem
+                                    ]);
+
+                                }} else {{
+
+                                    // Fallback: copy plain text.
+                                    const textArea =
+                                        document.createElement("textarea");
+
+                                    textArea.value = textContent;
+
+                                    document.body.appendChild(textArea);
+
+                                    textArea.select();
+
+                                    const copied =
+                                        document.execCommand("copy");
+
+                                    document.body.removeChild(textArea);
+
+                                    if (!copied) {{
+                                        throw new Error(
+                                            "Clipboard copy failed"
+                                        );
+                                    }}
+                                }}
+
+                                copyMessage.innerText =
+                                    "✓ Table copied! Paste it into Teams using Ctrl + V.";
+
+                                copyMessage.style.color = "green";
+
+                                if (!teamsWindow) {{
+                                    copyMessage.innerText +=
+                                        " Allow popups to open Teams.";
+                                }}
+
+                            }} catch(error) {{
+
+                                copyMessage.innerText =
+                                    "Unable to copy. Allow clipboard access "
+                                    "and try again.";
+
+                                copyMessage.style.color = "red";
+
+                                if (!teamsWindow) {{
+                                    copyMessage.innerText +=
+                                        " Teams popup was blocked.";
+                                }}
+                            }}
 
                         }}
-
-                    }});
+                    );
 
                 </script>
                 """,
-                height=55
+                height=60
             )
 
             # -------------------------------
