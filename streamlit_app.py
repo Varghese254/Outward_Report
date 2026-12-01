@@ -1,8 +1,10 @@
+
 import streamlit as st
 import pandas as pd
 import io
 import json
 import streamlit.components.v1 as components
+
 
 # -------------------------------
 # Page Configuration
@@ -16,6 +18,7 @@ st.set_page_config(
 
 st.title("Outward Cheque Status Report")
 st.write("Upload your CSV file to generate the outward report.")
+
 
 # -------------------------------
 # Cheque Status Mapping
@@ -53,6 +56,64 @@ STATUS_MAPPING = {
 CONTROL_ROW = "Total Presented"
 DISPLAY_ONLY_ROW = "Total Count"
 
+
+# -------------------------------
+# Tally Result Popup
+# -------------------------------
+
+@st.dialog("Tally Check Result")
+def show_tally_popup():
+
+    result = st.session_state.get("tally_result")
+
+    if result is None:
+        st.warning("No tally result available.")
+    else:
+
+        # Display Total Presented
+        st.write(
+            f"**Total Presented:** "
+            f"{result['total_presented']}"
+        )
+
+        st.divider()
+
+        # Display individual tally counts
+        st.markdown("### Tally Details")
+
+        for name, value in result["breakup"].items():
+            st.write(f"**{name}:** {value}")
+
+        st.divider()
+
+        # Display Tally Total
+        st.write(
+            f"**Tally Total:** {result['tally_total']}"
+        )
+
+        # Display Difference
+        st.write(
+            f"**Difference:** {abs(result['difference'])}"
+        )
+
+        st.divider()
+
+        # Display Tally Status
+        if result["status"] == "success":
+            st.success(result["message"])
+        else:
+            st.error(result["message"])
+
+    # Close Popup Button
+    if st.button(
+        "Close",
+        type="primary",
+        use_container_width=True
+    ):
+        st.session_state["show_tally_dialog"] = False
+        st.rerun()
+
+
 # -------------------------------
 # CSV Upload
 # -------------------------------
@@ -62,6 +123,7 @@ uploaded_file = st.file_uploader(
     type=["csv"]
 )
 
+
 # -------------------------------
 # Generate Report
 # -------------------------------
@@ -69,12 +131,15 @@ uploaded_file = st.file_uploader(
 if uploaded_file is not None:
 
     try:
+
         df = pd.read_csv(uploaded_file)
 
-        # Find cheque status column (case-insensitive)
+        # Find cheque status column
+        # Case-insensitive matching
         status_column = None
 
         for col in df.columns:
+
             if col.strip().lower() == "cheque status":
                 status_column = col
                 break
@@ -82,7 +147,8 @@ if uploaded_file is not None:
         if status_column is None:
 
             st.error(
-                "Column 'cheque status' not found in uploaded CSV."
+                "Column 'cheque status' not found "
+                "in uploaded CSV."
             )
 
         else:
@@ -91,7 +157,14 @@ if uploaded_file is not None:
 
             st.write("Total Records:", len(df))
 
-            if st.button("Generate Report", type="primary"):
+            # -------------------------------
+            # Generate Report Button
+            # -------------------------------
+
+            if st.button(
+                "Generate Report",
+                type="primary"
+            ):
 
                 # Normalize status values
                 cheque_status = (
@@ -114,6 +187,7 @@ if uploaded_file is not None:
                     "Count": int(len(df))
                 })
 
+                # Calculate counts for each status
                 for outward, statuses in STATUS_MAPPING.items():
 
                     normalized_statuses = [
@@ -144,7 +218,9 @@ if uploaded_file is not None:
                 }
 
                 unmapped = (
-                    cheque_status[~cheque_status.isin(mapped)]
+                    cheque_status[
+                        ~cheque_status.isin(mapped)
+                    ]
                     .value_counts()
                 )
 
@@ -153,6 +229,8 @@ if uploaded_file is not None:
 
                 # Reset previous tally result
                 st.session_state.pop("tally_result", None)
+
+                st.session_state["show_tally_dialog"] = False
 
         # -------------------------------
         # Display Generated Report
@@ -179,7 +257,8 @@ if uploaded_file is not None:
             if unmapped is not None and len(unmapped) > 0:
 
                 st.info(
-                    "Statuses not counted in any row (not presented): "
+                    "Statuses not counted in any row "
+                    "(not presented): "
                     + ", ".join(
                         f"{k} ({v})"
                         for k, v in unmapped.items()
@@ -338,8 +417,12 @@ if uploaded_file is not None:
 
             st.divider()
 
-            if st.button("Tally Check", type="primary"):
+            if st.button(
+                "Tally Check",
+                type="primary"
+            ):
 
+                # Get counts from report
                 counts = dict(
                     zip(
                         report_df["Outward"],
@@ -347,6 +430,7 @@ if uploaded_file is not None:
                     )
                 )
 
+                # Total Presented
                 total_presented = int(
                     counts[CONTROL_ROW]
                 )
@@ -367,7 +451,10 @@ if uploaded_file is not None:
                 # Calculate Difference
                 difference = tally_total - total_presented
 
-                # Store Tally Result
+                # -------------------------------
+                # Determine Tally Status
+                # -------------------------------
+
                 if difference == 0:
 
                     tally_message = (
@@ -380,8 +467,8 @@ if uploaded_file is not None:
                 elif difference > 0:
 
                     tally_message = (
-                        f"Not Tallying! {difference} records are MORE "
-                        "than Total Presented."
+                        f"Not Tallying! {difference} records "
+                        "are MORE than Total Presented."
                     )
 
                     tally_status = "error"
@@ -389,12 +476,13 @@ if uploaded_file is not None:
                 else:
 
                     tally_message = (
-                        f"Not Tallying! {abs(difference)} records are LESS "
-                        "than Total Presented."
+                        f"Not Tallying! {abs(difference)} records "
+                        "are LESS than Total Presented."
                     )
 
                     tally_status = "error"
 
+                # Store Tally Result
                 st.session_state["tally_result"] = {
                     "total_presented": total_presented,
                     "breakup": breakup,
@@ -404,35 +492,16 @@ if uploaded_file is not None:
                     "status": tally_status
                 }
 
+                # Open popup
+                st.session_state["show_tally_dialog"] = True
+
             # -------------------------------
-            # Display Tally Result
+            # Display Tally Popup
             # -------------------------------
 
-            if "tally_result" in st.session_state:
+            if st.session_state.get("show_tally_dialog", False):
 
-                result = st.session_state["tally_result"]
-
-                st.subheader("Tally Check Result")
-
-                st.write(
-                    f"Total Presented: *{result['total_presented']}*"
-                )
-
-                for name, value in result["breakup"].items():
-
-                    st.write(f"{name}: *{value}*")
-
-                st.write(
-                    f"Tally Total: *{result['tally_total']}*"
-                )
-
-                if result["status"] == "success":
-
-                    st.success(result["message"])
-
-                else:
-
-                    st.error(result["message"])
+                show_tally_popup()
 
     except Exception as e:
 
