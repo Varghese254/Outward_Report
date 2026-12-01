@@ -1,6 +1,7 @@
 
 import streamlit as st
 import pandas as pd
+import io
 import json
 import streamlit.components.v1 as components
 
@@ -99,7 +100,7 @@ def show_tally_popup():
         else:
             st.error(result["message"])
 
-    # Close Popup Button
+    # Close Popup
     if st.button(
         "Close",
         type="primary",
@@ -130,7 +131,6 @@ if uploaded_file is not None:
         df = pd.read_csv(uploaded_file)
 
         # Find cheque status column
-        # Case-insensitive matching
         status_column = None
 
         for col in df.columns:
@@ -182,7 +182,6 @@ if uploaded_file is not None:
                     "Count": int(len(df))
                 })
 
-                # Calculate counts for each status
                 for outward, statuses in STATUS_MAPPING.items():
 
                     normalized_statuses = [
@@ -259,121 +258,149 @@ if uploaded_file is not None:
                         for k, v in unmapped.items()
                     )
                 )
-                # -------------------------------
-# Copy Report to Teams Desktop
-# -------------------------------
 
-st.subheader("Copy Report")
+            # -------------------------------
+            # Copy Report to Teams Desktop
+            # -------------------------------
 
-table_html = report_df.to_html(
-    index=False,
-    border=1,
-    justify="left"
-)
+            st.divider()
 
-styled_table = table_html.replace(
-    '<table border="1"',
-    '<table style="border-collapse:collapse;'
-    'width:100%;font-family:Arial,sans-serif;'
-    'font-size:14px;" border="1"'
-)
+            st.subheader("Copy Report")
 
-styled_table = styled_table.replace(
-    '<th>',
-    '<th style="background-color:#e8e8e8;'
-    'color:#000;padding:8px;text-align:left;'
-    'border:1px solid #888;">'
-)
+            # Generate HTML table
+            table_html = report_df.to_html(
+                index=False,
+                border=1,
+                justify="left"
+            )
 
-styled_table = styled_table.replace(
-    '<td>',
-    '<td style="padding:8px;'
-    'border:1px solid #888;">'
-)
+            # Add table styling
+            styled_table = table_html.replace(
+                '<table border="1"',
+                '<table style="border-collapse:collapse;'
+                'width:100%;font-family:Arial,sans-serif;'
+                'font-size:14px;" border="1"'
+            )
 
-html_json = json.dumps(styled_table)
+            styled_table = styled_table.replace(
+                '<th>',
+                '<th style="background-color:#e8e8e8;'
+                'color:#000;padding:8px;text-align:left;'
+                'border:1px solid #888;">'
+            )
 
-text_json = json.dumps(
-    report_df.to_csv(index=False, sep="\t")
-)
+            styled_table = styled_table.replace(
+                '<td>',
+                '<td style="padding:8px;'
+                'border:1px solid #888;">'
+            )
 
-components.html(
-    f"""
-    <button id="copyBtn"
-        style="
-            background-color:#464775;
-            color:white;
-            border:none;
-            padding:10px 20px;
-            border-radius:8px;
-            cursor:pointer;
-            font-size:14px;
-            font-weight:500;
-        ">
-        📋 Copy Table & Open Teams
-    </button>
+            # Plain text fallback
+            plain_text = report_df.to_csv(
+                index=False,
+                sep="\t"
+            )
 
-    <span id="copyMessage"
-        style="
-            margin-left:12px;
-            font-size:13px;
-            font-family:Arial;
-        ">
-    </span>
+            # Safely pass data to JavaScript
+            html_json = json.dumps(styled_table)
+            text_json = json.dumps(plain_text)
 
-    <script>
-        const htmlContent = {html_json};
-        const textContent = {text_json};
+            components.html(
+                f"""
+                <button id="copyBtn"
+                    style="
+                        background-color:#464775;
+                        color:white;
+                        border:none;
+                        padding:10px 20px;
+                        border-radius:8px;
+                        cursor:pointer;
+                        font-size:14px;
+                        font-weight:500;
+                    ">
+                    📋 Copy Table & Open Teams
+                </button>
 
-        document.getElementById("copyBtn")
-        .addEventListener("click", async function() {{
+                <span id="copyMessage"
+                    style="
+                        margin-left:12px;
+                        font-size:13px;
+                        font-family:Arial;
+                    ">
+                </span>
 
-            const message =
-                document.getElementById("copyMessage");
+                <script>
 
-            try {{
+                    const htmlContent = {html_json};
+                    const textContent = {text_json};
 
-                const htmlBlob = new Blob(
-                    [htmlContent],
-                    {{type: "text/html"}}
-                );
+                    document.getElementById("copyBtn")
+                    .addEventListener("click", async function() {{
 
-                const textBlob = new Blob(
-                    [textContent],
-                    {{type: "text/plain"}}
-                );
+                        const message =
+                            document.getElementById("copyMessage");
 
-                const clipboardItem = new ClipboardItem({{
-                    "text/html": htmlBlob,
-                    "text/plain": textBlob
-                }});
+                        // Open Teams desktop app directly
+                        // from the user's button click
+                        window.location.href = "msteams://";
 
-                await navigator.clipboard.write([
-                    clipboardItem
-                ]);
+                        try {{
 
-                message.innerText =
-                    "✓ Table copied! Opening Teams...";
+                            const htmlBlob = new Blob(
+                                [htmlContent],
+                                {{type: "text/html"}}
+                            );
 
-                message.style.color = "green";
+                            const textBlob = new Blob(
+                                [textContent],
+                                {{type: "text/plain"}}
+                            );
 
-                // Open Microsoft Teams desktop application
-                window.location.href = "msteams://";
+                            const clipboardItem = new ClipboardItem({{
+                                "text/html": htmlBlob,
+                                "text/plain": textBlob
+                            }});
 
-            }} catch(error) {{
+                            await navigator.clipboard.write([
+                                clipboardItem
+                            ]);
 
-                message.innerText =
-                    "Unable to copy. Check browser permissions.";
+                            message.innerText =
+                                "✓ Table copied! Paste it into Teams.";
 
-                message.style.color = "red";
+                            message.style.color = "green";
 
-            }}
+                        }} catch(error) {{
 
-        }});
-    </script>
-    """,
-    height=55
-)
+                            // Fallback to plain text clipboard
+                            try {{
+
+                                await navigator.clipboard.writeText(
+                                    textContent
+                                );
+
+                                message.innerText =
+                                    "✓ Table copied as text. Paste it into Teams.";
+
+                                message.style.color = "green";
+
+                            }} catch(copyError) {{
+
+                                message.innerText =
+                                    "Clipboard access failed. Please copy the table manually.";
+
+                                message.style.color = "red";
+
+                            }}
+
+                        }}
+
+                    }});
+
+                </script>
+                """,
+                height=55
+            )
 
             # -------------------------------
             # Tally Check
