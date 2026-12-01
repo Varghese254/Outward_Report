@@ -259,193 +259,121 @@ if uploaded_file is not None:
                         for k, v in unmapped.items()
                     )
                 )
+                # -------------------------------
+# Copy Report to Teams Desktop
+# -------------------------------
 
-            # -------------------------------
-            # Copy Report to Teams
-            # -------------------------------
+st.subheader("Copy Report")
 
-            st.divider()
+table_html = report_df.to_html(
+    index=False,
+    border=1,
+    justify="left"
+)
 
-            st.subheader("Copy Report")
+styled_table = table_html.replace(
+    '<table border="1"',
+    '<table style="border-collapse:collapse;'
+    'width:100%;font-family:Arial,sans-serif;'
+    'font-size:14px;" border="1"'
+)
 
-            st.write(
-                "Click the button below to copy the report "
-                "and open Microsoft Teams."
-            )
+styled_table = styled_table.replace(
+    '<th>',
+    '<th style="background-color:#e8e8e8;'
+    'color:#000;padding:8px;text-align:left;'
+    'border:1px solid #888;">'
+)
 
-            # Generate HTML table
-            table_html = report_df.to_html(
-                index=False,
-                border=1,
-                justify="left"
-            )
+styled_table = styled_table.replace(
+    '<td>',
+    '<td style="padding:8px;'
+    'border:1px solid #888;">'
+)
 
-            # Style the HTML table
-            styled_table = table_html.replace(
-                '<table border="1"',
-                '<table style="border-collapse:collapse;'
-                'width:100%;font-family:Arial,sans-serif;'
-                'font-size:14px;" border="1"'
-            )
+html_json = json.dumps(styled_table)
 
-            styled_table = styled_table.replace(
-                '<th>',
-                '<th style="background-color:#e8e8e8;'
-                'color:#000;padding:8px;text-align:left;'
-                'border:1px solid #888;">'
-            )
+text_json = json.dumps(
+    report_df.to_csv(index=False, sep="\t")
+)
 
-            styled_table = styled_table.replace(
-                '<td>',
-                '<td style="padding:8px;'
-                'border:1px solid #888;">'
-            )
+components.html(
+    f"""
+    <button id="copyBtn"
+        style="
+            background-color:#464775;
+            color:white;
+            border:none;
+            padding:10px 20px;
+            border-radius:8px;
+            cursor:pointer;
+            font-size:14px;
+            font-weight:500;
+        ">
+        📋 Copy Table & Open Teams
+    </button>
 
-            # Plain text fallback for clipboard
-            plain_text = report_df.to_csv(
-                index=False,
-                sep="\t"
-            )
+    <span id="copyMessage"
+        style="
+            margin-left:12px;
+            font-size:13px;
+            font-family:Arial;
+        ">
+    </span>
 
-            # Safely pass data to JavaScript
-            html_json = json.dumps(styled_table)
-            text_json = json.dumps(plain_text)
+    <script>
+        const htmlContent = {html_json};
+        const textContent = {text_json};
 
-            components.html(
-                f"""
-                <button id="copyBtn"
-                    style="
-                        background-color:#262730;
-                        color:white;
-                        border:1px solid #555;
-                        padding:10px 20px;
-                        border-radius:8px;
-                        cursor:pointer;
-                        font-size:14px;
-                        font-weight:500;
-                    ">
-                    📋 Copy Table & Open Teams
-                </button>
+        document.getElementById("copyBtn")
+        .addEventListener("click", async function() {{
 
-                <span id="copyMessage"
-                    style="
-                        margin-left:12px;
-                        font-size:13px;
-                        font-family:Arial;
-                    ">
-                </span>
+            const message =
+                document.getElementById("copyMessage");
 
-                <script>
+            try {{
 
-                    const htmlContent = {html_json};
-                    const textContent = {text_json};
+                const htmlBlob = new Blob(
+                    [htmlContent],
+                    {{type: "text/html"}}
+                );
 
-                    const copyBtn =
-                        document.getElementById("copyBtn");
+                const textBlob = new Blob(
+                    [textContent],
+                    {{type: "text/plain"}}
+                );
 
-                    const copyMessage =
-                        document.getElementById("copyMessage");
+                const clipboardItem = new ClipboardItem({{
+                    "text/html": htmlBlob,
+                    "text/plain": textBlob
+                }});
 
-                    copyBtn.addEventListener(
-                        "click",
-                        async function() {{
+                await navigator.clipboard.write([
+                    clipboardItem
+                ]);
 
-                            // Open Teams immediately from the click.
-                            // Opening first helps avoid popup blockers.
-                            const teamsWindow = window.open(
-                                "https://teams.microsoft.com/",
-                                "_blank"
-                            );
+                message.innerText =
+                    "✓ Table copied! Opening Teams...";
 
-                            copyMessage.innerText =
-                                "Opening Teams and copying table...";
+                message.style.color = "green";
 
-                            copyMessage.style.color = "#555";
+                // Open Microsoft Teams desktop application
+                window.location.href = "msteams://";
 
-                            try {{
+            }} catch(error) {{
 
-                                // Copy formatted HTML and plain text.
-                                // Teams can paste the table from clipboard.
-                                const htmlBlob = new Blob(
-                                    [htmlContent],
-                                    {{type: "text/html"}}
-                                );
+                message.innerText =
+                    "Unable to copy. Check browser permissions.";
 
-                                const textBlob = new Blob(
-                                    [textContent],
-                                    {{type: "text/plain"}}
-                                );
+                message.style.color = "red";
 
-                                if (
-                                    navigator.clipboard &&
-                                    window.ClipboardItem
-                                ) {{
+            }}
 
-                                    const clipboardItem =
-                                        new ClipboardItem({{
-                                            "text/html": htmlBlob,
-                                            "text/plain": textBlob
-                                        }});
-
-                                    await navigator.clipboard.write([
-                                        clipboardItem
-                                    ]);
-
-                                }} else {{
-
-                                    // Fallback: copy plain text.
-                                    const textArea =
-                                        document.createElement("textarea");
-
-                                    textArea.value = textContent;
-
-                                    document.body.appendChild(textArea);
-
-                                    textArea.select();
-
-                                    const copied =
-                                        document.execCommand("copy");
-
-                                    document.body.removeChild(textArea);
-
-                                    if (!copied) {{
-                                        throw new Error(
-                                            "Clipboard copy failed"
-                                        );
-                                    }}
-                                }}
-
-                                copyMessage.innerText =
-                                    "✓ Table copied! Paste it into Teams using Ctrl + V.";
-
-                                copyMessage.style.color = "green";
-
-                                if (!teamsWindow) {{
-                                    copyMessage.innerText +=
-                                        " Allow popups to open Teams.";
-                                }}
-
-                            }} catch(error) {{
-
-                                copyMessage.innerText =
-                                    "Unable to copy. Allow clipboard access "
-                                    "and try again.";
-
-                                copyMessage.style.color = "red";
-
-                                if (!teamsWindow) {{
-                                    copyMessage.innerText +=
-                                        " Teams popup was blocked.";
-                                }}
-                            }}
-
-                        }}
-                    );
-
-                </script>
-                """,
-                height=60
-            )
+        }});
+    </script>
+    """,
+    height=55
+)
 
             # -------------------------------
             # Tally Check
